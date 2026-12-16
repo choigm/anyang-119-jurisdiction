@@ -4,6 +4,6 @@
 
 - 관할 구분: 안양소방서 119안전센터별 관할구역(행정동 기준)
 - 행정동 경계: 2026.10.1 기준 (vuski/admdongkor)
-- 지도·주소 검색: OpenStreetMap (선택: 브이월드 인증키)
+- 지도·주소 검색: 카카오맵 (JavaScript 키는 index.html 위쪽 KAKAO_KEY, 카카오 개발자센터에 https://choigm.github.io 도메인 등록 필요)
 
 경계선 근처 주소는 지도에서 위치를 꼭 확인하세요.
