@@ -44,6 +44,11 @@ h2{font-size:15px;margin:0 0 8px}
 .ctr span{font-size:13px;color:var(--mute)}
 details{font-size:14px;border-top:1px solid var(--line);padding-top:10px}
 summary{cursor:pointer;font-weight:700;min-height:32px}
+.stn{position:relative;display:flex;align-items:center;gap:5px;background:var(--c);color:#fff;font:700 13px "Noto Sans KR",sans-serif;padding:3px 10px 3px 3px;border:2px solid #fff;border-radius:18px;box-shadow:0 2px 6px rgba(0,0,0,.35);cursor:pointer;white-space:nowrap;margin-bottom:9px}
+.stn::after{content:"";position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:7px solid transparent;border-top-color:var(--c);border-bottom:0}
+.stn i{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#fff;color:var(--c);font:900 9px/1 sans-serif;font-style:normal;letter-spacing:-.04em}
+.stn:hover,.stn.on{transform:scale(1.08)}
+.ctr small{display:block;font-size:12px;color:var(--mute)}
 .lbl{font:700 12px "Noto Sans KR",sans-serif;color:#222;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;pointer-events:none;white-space:nowrap}
 #setup{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:24px;background:#f6f6f4;z-index:5}
 #setup div{max-width:520px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;font-size:15px}
@@ -122,7 +127,7 @@ function findDong(lat,lng){
 }
 
 // 범례 (지도 없이도 보이도록 먼저 그림)
-$('legend').innerHTML=CENTERS.map((c,i)=>`<button class="ctr" type="button" data-i="${i}" style="--c:${c.c}"><b>${c.n}</b><span>${c.d.map(d=>OLDOF[d]?`${d}(구 ${OLDOF[d]})`:d).join(', ')}</span></button>`).join('');
+$('legend').innerHTML=CENTERS.map((c,i)=>`<button class="ctr" type="button" data-i="${i}" style="--c:${c.c}"><b>${c.n}</b><small>${c.a}</small><span>${c.d.map(d=>OLDOF[d]?`${d}(구 ${OLDOF[d]})`:d).join(', ')}</span></button>`).join('');
 
 function fail(msg){$('setup').style.display='flex';$('setupMsg').innerHTML=msg}
 if(!KAKAO_KEY||KAKAO_KEY.startsWith('__')){fail('관리자: index.html 위쪽의 <b>KAKAO_KEY</b> 칸에 카카오 JavaScript 키를 넣어 주세요.')}
@@ -167,11 +172,37 @@ function init(){
       polys[d].forEach(p=>p.setOptions(same?{strokeColor:c,strokeWeight:2.5,fillColor:c,fillOpacity:d===dong?.6:.4}:{strokeColor:'#ffffff',strokeWeight:1.5,fillColor:c,fillOpacity:sel?.12:.3}))}
   }
 
+  // 119안전센터 위치 표시 (센터 주소를 카카오 주소 검색으로 좌표 변환)
+  const stnEls=[];
+  CENTERS.forEach((c,i)=>{
+    geocoder.addressSearch('경기 '+c.a,(r,st)=>{
+      if(st!==K.services.Status.OK||!r[0])return;
+      c.pos=new K.LatLng(+r[0].y,+r[0].x);
+      const el=document.createElement('div');el.className='stn';el.style.setProperty('--c',c.c);el.title=c.n+' · '+c.a;
+      const ic=document.createElement('i');ic.textContent='119';el.appendChild(ic);
+      el.appendChild(document.createTextNode(c.n.replace('119안전센터','')+'센터'));
+      el.addEventListener('click',ev=>{ev.stopPropagation();focusCenter(i)});
+      stnEls[i]=el;
+      new K.CustomOverlay({map,position:c.pos,content:el,yAnchor:1,xAnchor:.5,zIndex:5,clickable:true});
+    });
+  });
+  function focusCenter(i){
+    const c=CENTERS[i];
+    style(c.d[0]);c.d.forEach(d=>polys[d]&&polys[d].forEach(p=>p.setOptions({fillOpacity:.5})));
+    const bb=new K.LatLngBounds();c.d.forEach(d=>(polys[d]||[]).forEach(p=>p.getPath().forEach(r=>(Array.isArray(r)?r:[r]).forEach(ll=>bb.extend(ll)))));
+    if(c.pos)bb.extend(c.pos);
+    map.setBounds(bb);
+    stnEls.forEach((e,j)=>e&&e.classList.toggle('on',j===i));
+  }
+  const km=(a,b)=>{const R=6371,t=Math.PI/180,dLa=(b.getLat()-a.getLat())*t,dLo=(b.getLng()-a.getLng())*t;const h=Math.sin(dLa/2)**2+Math.cos(a.getLat()*t)*Math.cos(b.getLat()*t)*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+  let line=null;
+
   let marker=null,last=null;
   function show(lat,lng,label,kakaoDong){
     const p=findDong(lat,lng);
     const pos=new K.LatLng(lat,lng);
     if(marker)marker.setMap(null);
+    if(line){line.setMap(null);line=null}
     marker=new K.Marker({map,position:pos});
     const r=$('result');r.innerHTML='';
     const el=(cls,txt)=>{const e=document.createElement('div');e.className=cls;e.textContent=txt;r.appendChild(e);return e};
@@ -187,13 +218,19 @@ function init(){
     el('dong',`${p.gu} ${p.dong}${OLDOF[p.dong]?' (구 '+OLDOF[p.dong]+')':''}`);
     el('center',c.n);
     el('addr','센터 위치: '+c.a);
+    if(c.pos){
+      const d=km(pos,c.pos);
+      el('addr',`센터까지 직선거리 약 ${d<1?Math.round(d*1000)+' m':d.toFixed(1)+' km'}`);
+      line=new K.Polyline({map,path:[pos,c.pos],strokeWeight:3,strokeColor:c.c,strokeOpacity:.9,strokeStyle:'shortdash'});
+    }
+    stnEls.forEach(e=>e&&e.classList.remove('on'));
     el('q',(label?label+' · ':'')+`좌표 ${lat.toFixed(6)}, ${lng.toFixed(6)}`);
     // 카카오 행정동과 경계 판정이 다르면 알림 (명칭 변경 차이는 제외)
     if(kakaoDong){const kd=OLD[kakaoDong]||kakaoDong;if(kd!==p.dong&&byDong[kd]&&byDong[kd]!==c)el('warn',`주의: 카카오 주소상 행정동은 ${kakaoDong}(${byDong[kd].n})입니다. 경계선 근처이니 지도에서 위치를 확인하세요.`)}
     style(p.dong);
     if(map.getLevel()>4)map.setLevel(4);
     map.panTo(pos);
-    last=`[관할 조회] ${label||'지도 선택 위치'}\n행정동: ${p.gu} ${p.dong}\n관할: ${c.n} (${c.a})`;
+    last=`[관할 조회] ${label||'지도 선택 위치'}\n행정동: ${p.gu} ${p.dong}\n관할: ${c.n} (${c.a})`+(c.pos?`\n센터까지 직선거리: 약 ${km(pos,c.pos).toFixed(1)} km`:'');
   }
   // 지도를 누른 곳: 좌표 → 주소로 바꿔서 함께 표시
   function pick(lat,lng,label){
@@ -259,18 +296,13 @@ function init(){
     candidates(list.slice(1));
   });
 
-  $('legend').addEventListener('click',e=>{
-    const b=e.target.closest('.ctr');if(!b)return;const c=CENTERS[b.dataset.i];
-    style(c.d[0]);c.d.forEach(d=>polys[d]&&polys[d].forEach(p=>p.setOptions({fillOpacity:.5})));
-    const bb=new K.LatLngBounds();c.d.forEach(d=>(polys[d]||[]).forEach(p=>p.getPath().forEach(r=>(Array.isArray(r)?r:[r]).forEach(ll=>bb.extend(ll)))));
-    map.setBounds(bb);
-  });
+  $('legend').addEventListener('click',e=>{const b=e.target.closest('.ctr');if(b)focusCenter(+b.dataset.i)});
   $('gps').onclick=()=>{
     if(!navigator.geolocation){toast('이 브라우저는 위치 기능을 지원하지 않습니다');return}
     navigator.geolocation.getCurrentPosition(p=>pick(p.coords.latitude,p.coords.longitude,'내 위치'),()=>toast('위치 권한이 없거나 위치를 찾지 못했습니다'),{enableHighAccuracy:true,timeout:10000});
   };
   $('copy').onclick=async()=>{if(!last){toast('먼저 위치를 조회하세요');return}try{await navigator.clipboard.writeText(last);toast('결과를 복사했습니다')}catch(e){toast('복사하지 못했습니다')}};
-  $('reset').onclick=()=>{if(marker)marker.setMap(null);marker=null;style(null);map.setBounds(full);$('cands').innerHTML=''};
+  $('reset').onclick=()=>{if(marker)marker.setMap(null);marker=null;if(line){line.setMap(null);line=null}stnEls.forEach(e=>e&&e.classList.remove('on'));style(null);map.setBounds(full);$('cands').innerHTML=''};
 }
 }
 </script>
